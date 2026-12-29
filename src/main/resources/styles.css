@@ -1,0 +1,6 @@
+/* A field with a value the program cannot accept. */
+.text-field.validation-error {
+    -fx-border-color: #d00000;
+    -fx-border-width: 2;
+    -fx-background-color: #ffe3e3;
+}

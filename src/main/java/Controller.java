@@ -17,9 +17,9 @@ import javafx.scene.control.TextField;
 import javafx.scene.input.MouseEvent;
 import org.apache.commons.lang3.StringUtils;
 import java.net.URL;
-import java.text.DateFormat;
-import java.text.SimpleDateFormat;
-import java.time.format.DateTimeFormatter;
+import jakarta.persistence.PersistenceException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import java.util.function.Function;
 import java.util.logging.Level;
@@ -104,31 +104,35 @@ public class Controller {
      * Check validity of input data.
      * **/
 
-    private Boolean isAlpha(String value) {
-        return value.matches("[A-Za-z]+");
+    /** Letters of any language; spaces, hyphens and apostrophes between words. */
+    private Boolean isName(String value) {
+        return value.matches("\\p{L}+([ '-]\\p{L}+)*");
+    }
+
+    /** Like a name, but a district number is allowed too: "Praha 6". */
+    private Boolean isCity(String value) {
+        return value.matches("\\p{L}+([ .'-]+[\\p{L}0-9]+)*");
     }
 
     private Boolean isNumbers(String value) {
         return value.matches("[0-9]+");
     }
 
-    private Boolean isTime(String value) { return value.matches("(?:[0-1][0-9]|2[0-4]):[0-5]\\d"); }
-
-    private Boolean isDate(String value) { return value.matches("\\d{4}\\-\\d{2}\\-\\d{2}"); }
-
-    private Boolean notBeforeToday(String value) {
-        try {
-            DateFormat df = new SimpleDateFormat("yyyy-MM-dd");
-            Date date = df.parse(value);
-            return date.after(new Date());
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
+    /** A number small enough to be a database id. */
+    private Boolean isId(String value) {
+        return value.matches("[0-9]{1,18}");
     }
 
+    private Boolean isTime(String value) { return value.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]"); }
 
-
-
+    /** A real calendar date in the form 2027-01-31, today or later. */
+    private Boolean isDateNotInPast(String value) {
+        try {
+            return !LocalDate.parse(value).isBefore(LocalDate.now());
+        } catch (DateTimeParseException e) {
+            return false;
+        }
+    }
 
     @FXML
     void initialize(){
@@ -149,15 +153,21 @@ public class Controller {
          * **/
 
         pacient_create_button.setOnAction(e -> {
-            Optional<String> firstName = validateNotEmptyAndGet(pacient_first_name_filed, this::isAlpha);
-            Optional<String> lastName = validateNotEmptyAndGet(pacient_last_name_filed, this::isAlpha);
+            Optional<String> firstName = validateNotEmptyAndGet(pacient_first_name_filed, this::isName);
+            Optional<String> lastName = validateNotEmptyAndGet(pacient_last_name_filed, this::isName);
             Optional<String> rodneCislo = validateNotEmptyAndGet(pacient_rodne_cislo_filed, this::isNumbers);
             Optional<String> age = validateNotEmptyAndGet(pacient_age_filed, this::isNumbers);
-            Optional<String> city = validateNotEmptyAndGet(pacient_city_filed, this::isAlpha );
+            Optional<String> city = validateNotEmptyAndGet(pacient_city_filed, this::isCity);
 
             if (firstName.isPresent() &&
                     lastName.isPresent() && rodneCislo.isPresent() && age.isPresent() && city.isPresent()) {
-                pacientDao.create(firstName.get(), lastName.get(),  rodneCislo.get(), age.get(), city.get());
+                try {
+                    pacientDao.create(firstName.get(), lastName.get(),  rodneCislo.get(), age.get(), city.get());
+                } catch (PersistenceException duplicate) {
+                    pacient_rodne_cislo_filed.getStyleClass().add(VALIDATION_ERROR_CLASS);
+                    System.out.println("A pacient with this birth number already exists");
+                    return;
+                }
                 loadPacients();
             } else {
                 System.out.println("Enter all pacient information");
@@ -183,18 +193,24 @@ public class Controller {
          * **/
 
         pacient_update_button.setOnAction(e -> {
-            Optional<String> firstName = validateNotEmptyAndGet(pacient_first_name_filed, this::isAlpha);
-            Optional<String> lastName = validateNotEmptyAndGet(pacient_last_name_filed, this::isAlpha);
+            Optional<String> firstName = validateNotEmptyAndGet(pacient_first_name_filed, this::isName);
+            Optional<String> lastName = validateNotEmptyAndGet(pacient_last_name_filed, this::isName);
             Optional<String> rodneCislo = validateNotEmptyAndGet(pacient_rodne_cislo_filed,this::isNumbers);
             Optional<String> age = validateNotEmptyAndGet(pacient_age_filed, this::isNumbers);
-            Optional<String> city = validateNotEmptyAndGet(pacient_city_filed, this::isAlpha );
+            Optional<String> city = validateNotEmptyAndGet(pacient_city_filed, this::isCity);
 
             if (firstName.isPresent() &&
                     lastName.isPresent() && rodneCislo.isPresent() && age.isPresent() && city.isPresent()) {
                 PacientDto pacient = (PacientDto) pacient_table.getSelectionModel().getSelectedItem();
                 if (pacient != null) {
                     Pacient pacientEntities = pacientDao.findById(pacient.getId()).get();
-                    pacientDao.update(pacientEntities, firstName.get(), lastName.get(), rodneCislo.get(), age.get(), city.get());
+                    try {
+                        pacientDao.update(pacientEntities, firstName.get(), lastName.get(), rodneCislo.get(), age.get(), city.get());
+                    } catch (PersistenceException duplicate) {
+                        pacient_rodne_cislo_filed.getStyleClass().add(VALIDATION_ERROR_CLASS);
+                        System.out.println("A pacient with this birth number already exists");
+                        return;
+                    }
                 }
             }
             loadPacients();
@@ -285,23 +301,26 @@ public class Controller {
          * **/
 
         examinetion_create_button.setOnAction(e -> {
-            Optional<String> date = validateNotEmptyAndGet(examination_date_filed, (val) -> isDate(val) && notBeforeToday(val));
+            Optional<String> date = validateNotEmptyAndGet(examination_date_filed, this::isDateNotInPast);
             Optional<String> time = validateNotEmptyAndGet(examination_time_filed, this::isTime );
             Optional<String> department = validateNotEmptyAndGet(examination_department_filed, this::isNumbers);
             Optional<String> room = validateNotEmptyAndGet(examination_room_filed, this::isNumbers);
 
-            if (date.isPresent() && time.isPresent() && department.isPresent() && room.isPresent()
-                    && StringUtils.isNotEmpty(examination_pacient_id_filed.getText())
-                    && StringUtils.isNotEmpty(examination_psychiatrist_id_filed.getText())) {
-                long pacientID = Long.parseLong(examination_pacient_id_filed.getText());
-                long psychiatristID = Long.parseLong(examination_psychiatrist_id_filed.getText());
-                Pacient pacient = pacientDao.findById(pacientID)
-                        .orElseThrow(() -> new RuntimeException("Client was not found by ID: " + pacient_id_column));
-                Psychiatrist psychiatrist = psychiatristDao.findById(psychiatristID)
-                        .orElseThrow(() -> new RuntimeException("Tour was not found by ID: " + psychiatrist_id_column));
+            Optional<String> pacientId = validateNotEmptyAndGet(examination_pacient_id_filed, this::isId);
+            Optional<String> psychiatristId = validateNotEmptyAndGet(examination_psychiatrist_id_filed, this::isId);
 
-                examinationDao.create(pacient, psychiatrist, date.get(), time.get(), department.get(), room.get());
-                loadExaminations();
+            if (date.isPresent() && time.isPresent() && department.isPresent() && room.isPresent()
+                    && pacientId.isPresent() && psychiatristId.isPresent()) {
+                Optional<Pacient> pacient = pacientDao.findById(Long.parseLong(pacientId.get()));
+                Optional<Psychiatrist> psychiatrist = psychiatristDao.findById(Long.parseLong(psychiatristId.get()));
+                if (pacient.isEmpty()) {
+                    examination_pacient_id_filed.getStyleClass().add(VALIDATION_ERROR_CLASS);
+                } else if (psychiatrist.isEmpty()) {
+                    examination_psychiatrist_id_filed.getStyleClass().add(VALIDATION_ERROR_CLASS);
+                } else {
+                    examinationDao.create(pacient.get(), psychiatrist.get(), date.get(), time.get(), department.get(), room.get());
+                    loadExaminations();
+                }
             } else {
                 System.out.println("Enter all reservation information");
             }

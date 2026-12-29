@@ -2,21 +2,17 @@ package dao;
 
 import entities.Pacient;
 
-import javax.persistence.EntityManager;
-import javax.persistence.EntityManagerFactory;
-import javax.persistence.Persistence;
-import javax.persistence.Query;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 import java.util.List;
 import java.util.Optional;
 
 public class PacientDao {
 
-    private static final String UNIT_NAME = "pu";
     private final EntityManager em;
 
     public PacientDao(){
-        EntityManagerFactory factory = Persistence.createEntityManagerFactory(UNIT_NAME);
-        em = factory.createEntityManager();
+        em = Database.factory().createEntityManager();
     }
 
 

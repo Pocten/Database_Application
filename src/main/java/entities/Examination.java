@@ -3,7 +3,7 @@ package entities;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import javax.persistence.*;
+import jakarta.persistence.*;
 
 @Data
 @NoArgsConstructor
@@ -16,11 +16,11 @@ public class Examination {
         @GeneratedValue(strategy = GenerationType.IDENTITY)
         private Long id;
 
-        @OneToOne
+        @ManyToOne
         @JoinColumn(name = "pacient_id", nullable = false)
         private Pacient pacient;
 
-        @OneToOne
+        @ManyToOne
         @JoinColumn(name = "psychiatrist_id", nullable = false)
         private Psychiatrist psychiatrist;
 
